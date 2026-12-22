@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Open claude-session://SESSION_ID links: resume that Claude Code session in a terminal.
+
+Usage:
+  claude-session-handler [--terminal NAME] claude-session://SESSION_ID
+
+A link can come from any web page, so it is treated as hostile: it must be
+exactly one session ID, the session must exist on this computer, and nothing
+from the link is ever passed through a shell.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+UUID = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+
+# Terminal -> the arguments that go before the command to run.
+# Every one of these takes the command as separate arguments, not as a shell string.
+TERMINALS = {
+    "xdg-terminal-exec": [],
+    "ghostty": ["-e"],
+    "kitty": [],
+    "wezterm": ["start", "--"],
+    "alacritty": ["-e"],
+    "foot": [],
+    "gnome-terminal": ["--"],
+    "konsole": ["-e"],
+    "xfce4-terminal": ["-x"],
+    "x-terminal-emulator": ["-e"],
+    "xterm": ["-e"],
+}
+
+
+class LinkError(Exception):
+    """Something to tell the user. Never contains text from the link."""
+
+
+def parse_link(link):
+    m = re.fullmatch(rf"claude-session://({UUID})/?", link)
+    if not m:
+        raise LinkError("This link is not a valid Claude Code session link.")
+    return m[1].lower()
+
+
+def projects_dir():
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    return (Path(config) if config else Path.home() / ".claude") / "projects"
+
+
+def session_folder(session_id):
+    """The folder the session belongs to, so it continues with the right files and settings."""
+    files = sorted(projects_dir().glob(f"*/{session_id}.jsonl"))
+    if not files:
+        raise LinkError("This session is not on this computer, or Claude Code has deleted it.")
+    first = None
+    with open(files[0], encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            cwd = record.get("cwd") if isinstance(record, dict) else None
+            if not isinstance(cwd, str):
+                continue
+            first = first or cwd
+            # A session can change folders. Its home is the one its project
+            # directory is named after, with everything but A-Z, 0-9 as "-".
+            if re.sub(r"[^A-Za-z0-9]", "-", cwd) == files[0].parent.name:
+                first = cwd
+                break
+    # If the folder is gone, the conversation can still be worth opening.
+    return first if first and os.path.isdir(first) else str(Path.home())
+
+
+def find_claude():
+    # Programs started from the desktop often lack the shell's PATH.
+    for path in (".local/bin/claude", ".npm-global/bin/claude", ".claude/local/claude"):
+        candidate = Path.home() / path
+        if os.access(candidate, os.X_OK):
+            return str(candidate)
+    found = shutil.which("claude")
+    if not found:
+        raise LinkError("Could not find the claude program.")
+    return found
+
+
+def find_terminal(name=None):
+    if name and name not in TERMINALS:
+        raise LinkError("Unknown terminal. Choose one of: " + ", ".join(TERMINALS))
+    for candidate in [name] if name else TERMINALS:
+        path = shutil.which(candidate)
+        if path:
+            return [path, *TERMINALS[candidate]]
+    raise LinkError(f"{name} is not installed." if name else "No supported terminal found.")
+
+
+def drop_appimage_libraries():
+    """Obsidian's AppImage passes its own libraries on to programs it starts, which breaks some."""
+    kept = [p for p in os.environ.pop("LD_LIBRARY_PATH", "").split(":") if p and "/.mount_" not in p]
+    if kept:
+        os.environ["LD_LIBRARY_PATH"] = ":".join(kept)
+
+
+def show_error(message):
+    """Links are clicked outside a terminal, so stderr alone would go unseen."""
+    print(f"claude-session-handler: {message}", file=sys.stderr)
+    title = "Claude session link"
+    if shutil.which("notify-send"):
+        if subprocess.run(["notify-send", title, message], stderr=subprocess.DEVNULL).returncode == 0:
+            return
+    for dialog in (["zenity", "--error", "--no-markup", "--title", title, "--text", message],
+                   ["kdialog", "--title", title, "--error", message],
+                   ["xmessage", message]):
+        if shutil.which(dialog[0]):
+            subprocess.run(dialog, stderr=subprocess.DEVNULL)
+            return
+
+
+def open_link(link, terminal=None):
+    session_id = parse_link(link)
+    session_folder(session_id)      # report problems before opening a window
+    find_claude()
+    command = [*find_terminal(terminal), sys.executable, os.path.abspath(__file__), "--run", session_id]
+    subprocess.Popen(command, start_new_session=True)
+
+
+def run(session_id):
+    """Inside the new terminal: resume the session, then leave a shell open."""
+    if not re.fullmatch(UUID, session_id):
+        raise LinkError("Not a session ID.")
+    claude = find_claude()
+    os.chdir(session_folder(session_id))
+    try:
+        subprocess.call([claude, "--resume", session_id])
+    except KeyboardInterrupt:
+        pass
+    shell = os.environ.get("SHELL") or "/bin/sh"
+    os.execvp(shell, [shell])
+
+
+def main(argv):
+    drop_appimage_libraries()
+    terminal = None
+    if len(argv) >= 2 and argv[0] == "--terminal":
+        terminal, argv = argv[1], argv[2:]
+    if argv in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return 0
+    try:
+        if len(argv) == 2 and argv[0] == "--run":
+            run(argv[1])
+        elif len(argv) == 1:
+            open_link(argv[0], terminal)
+        else:
+            print(__doc__.strip(), file=sys.stderr)
+            return 2
+    except LinkError as e:
+        show_error(str(e))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
