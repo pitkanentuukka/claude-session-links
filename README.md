@@ -8,7 +8,10 @@ Links that reopen a [Claude Code](https://code.claude.com/docs) session, for you
 
 Click one in Obsidian (or anything else that opens links) and a terminal opens with that conversation resumed, in the folder it belongs to. So a note can point to the conversation it came from.
 
-Claude Code has [links of its own](https://code.claude.com/docs/en/deep-links), `claude-cli://open`, but they start a new session. As of December 2026 they can't resume an existing one.
+## Alternatives
+
+- Claude Code's [own links](https://code.claude.com/docs/en/deep-links), `claude-cli://open`, open a terminal but always start a new session (as of December 2026).
+- The Claude desktop app opens `claude://resume?session=SESSION_ID`. If you want your sessions in the app rather than a terminal, try that first. I found it in [bug reports](https://github.com/anthropics/claude-code/issues/111489), not in the documentation, and haven't tested it.
 
 ## Install
 
