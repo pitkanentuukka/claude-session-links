@@ -44,6 +44,7 @@ class AppImage(unittest.TestCase):
                 self.assertEqual(os.environ.get("LD_LIBRARY_PATH"), after)
 
 
+@unittest.skipUnless(sys.platform == "linux", "real_click_test.py covers macOS and Windows")
 class EndToEnd(unittest.TestCase):
     """Runs the real script with a fake home folder, terminal and claude."""
 

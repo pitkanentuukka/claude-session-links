@@ -1,0 +1,41 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -m unittest -v
+      - name: Install (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy xterm xvfb xdg-utils desktop-file-utils
+          ./install.sh xterm
+      - name: Install (macOS)
+        if: runner.os == 'macOS'
+        run: ./install.sh
+      - name: Install (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File install.ps1
+      - name: Open real links (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run python3 real_click_test.py
+      - name: Open real links (macOS)
+        if: runner.os == 'macOS'
+        run: python3 real_click_test.py
+      - name: Open real links (Windows)
+        if: runner.os == 'Windows'
+        run: python real_click_test.py

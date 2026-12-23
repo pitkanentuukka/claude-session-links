@@ -11,14 +11,19 @@ from the link is ever passed through a shell.
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 UUID = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
 
-# Terminal -> the arguments that go before the command to run.
+MAC = sys.platform == "darwin"
+WINDOWS = sys.platform == "win32"
+
+# Linux only. Terminal -> the arguments that go before the command to run.
 # Every one of these takes the command as separate arguments, not as a shell string.
 TERMINALS = {
     "xdg-terminal-exec": [],
@@ -78,7 +83,13 @@ def session_folder(session_id):
 
 def find_claude():
     # Programs started from the desktop often lack the shell's PATH.
-    for path in (".local/bin/claude", ".npm-global/bin/claude", ".claude/local/claude"):
+    if WINDOWS:
+        paths = [".local/bin/claude.exe", "AppData/Roaming/npm/claude.cmd"]
+    else:
+        paths = [".local/bin/claude", ".npm-global/bin/claude", ".claude/local/claude"]
+        if MAC:
+            paths += ["/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
+    for path in paths:
         candidate = Path.home() / path
         if os.access(candidate, os.X_OK):
             return str(candidate)
@@ -109,6 +120,14 @@ def show_error(message):
     """Links are clicked outside a terminal, so stderr alone would go unseen."""
     print(f"claude-session-handler: {message}", file=sys.stderr)
     title = "Claude session link"
+    if WINDOWS:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, message, title, 0x10)    # error icon
+        return
+    if MAC:
+        script = 'on run argv\ndisplay alert (item 1 of argv) message (item 2 of argv) giving up after 60\nend run'
+        subprocess.run(["osascript", "-e", script, title, message], stdout=subprocess.DEVNULL)
+        return
     if shutil.which("notify-send"):
         if subprocess.run(["notify-send", title, message], stderr=subprocess.DEVNULL).returncode == 0:
             return
@@ -124,8 +143,23 @@ def open_link(link, terminal=None):
     session_id = parse_link(link)
     session_folder(session_id)      # report problems before opening a window
     find_claude()
-    command = [*find_terminal(terminal), sys.executable, os.path.abspath(__file__), "--run", session_id]
-    subprocess.Popen(command, start_new_session=True)
+    command = [sys.executable, os.path.abspath(__file__), "--run", session_id]
+    if terminal and (MAC or WINDOWS):
+        raise LinkError("Choosing a terminal only works on Linux.")
+    if WINDOWS:
+        # Links are opened with pythonw.exe, which has no window. python.exe gets
+        # a new one: Windows Terminal if that is the default, else a console.
+        command[0] = str(Path(sys.executable).with_name("python.exe"))
+        subprocess.Popen(command, creationflags=subprocess.CREATE_NEW_CONSOLE)
+    elif MAC:
+        # Opening a file needs no permission, unlike telling Terminal what to run.
+        fd, path = tempfile.mkstemp(prefix="claude-session-", suffix=".command")
+        with os.fdopen(fd, "w") as f:
+            f.write(f'#!/bin/sh\nrm -f "$0"\nexec {shlex.join(command)}\n')
+        os.chmod(path, 0o700)
+        subprocess.run(["open", path], check=True)
+    else:
+        subprocess.Popen([*find_terminal(terminal), *command], start_new_session=True)
 
 
 def run(session_id):
@@ -138,6 +172,9 @@ def run(session_id):
         subprocess.call([claude, "--resume", session_id])
     except KeyboardInterrupt:
         pass
+    if WINDOWS:
+        subprocess.call(["powershell", "-NoLogo"])
+        return
     shell = os.environ.get("SHELL") or "/bin/sh"
     os.execvp(shell, [shell])
 
