@@ -15,17 +15,32 @@ Click one in Obsidian (or anything else that opens links) and a terminal opens w
 
 ## Install
 
-Linux only. Needs Python 3 and Claude Code, nothing else.
+Needs Claude Code and Python 3, nothing else. Linux is in daily use. **macOS and Windows are experimental:** automated tests open real links on both, but with a stand-in for Claude Code. If you try it, please [tell me how it went](https://github.com/pitkanentuukka/claude-session-links/issues).
 
 ```bash
 git clone https://github.com/pitkanentuukka/claude-session-links
 cd claude-session-links
-./install.sh          # or name a terminal: ./install.sh kitty
 ```
 
-Keep the folder: the links open the script in it. If you move it, run `install.sh` again.
+Then, on Linux or macOS:
 
-Supported terminals: xdg-terminal-exec, ghostty, kitty, wezterm, alacritty, foot, gnome-terminal, konsole, xfce4-terminal, x-terminal-emulator and xterm. Without a name, the first one found in that order is used. Only xfce4-terminal has been tried for real so far; reports about the others are welcome.
+```bash
+./install.sh
+```
+
+On Windows:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+Keep the folder: the links open the script in it. If you move it, install again.
+
+**Linux:** you can name a terminal, for example `./install.sh kitty`. Supported: xdg-terminal-exec, ghostty, kitty, wezterm, alacritty, foot, gnome-terminal, konsole, xfce4-terminal, x-terminal-emulator and xterm. Without a name, the first one found in that order is used. Only xfce4-terminal and xterm have been tested. If you don't use a desktop environment, keep the script in a path without spaces.
+
+**macOS:** the installer builds a small app, *Claude Session Links*, in `~/Applications`, because macOS only gives links to apps.
+
+**Windows:** sessions inside WSL are not found, only those of Claude Code installed on Windows itself.
 
 ## Making links
 
@@ -47,13 +62,18 @@ Any web page can contain a `claude-session://` link, so the script doesn't trust
 
 - The link must be exactly one session ID. Anything else is refused.
 - The session must already exist on your computer.
-- Nothing from the link goes through a shell.
+- Only a checked session ID gets past the first step. Nothing else from the link is used.
 - Opening a session doesn't send anything to Claude. You continue by typing.
 
 ## Uninstall
 
 ```bash
-rm ~/.local/share/applications/claude-session.desktop
+rm ~/.local/share/applications/claude-session.desktop     # Linux
+rm -r ~/Applications/"Claude Session Links.app"           # macOS
+```
+
+```powershell
+Remove-Item -Recurse HKCU:\Software\Classes\claude-session    # Windows
 ```
 
 ## Tests
@@ -61,6 +81,8 @@ rm ~/.local/share/applications/claude-session.desktop
 ```bash
 python3 -m unittest
 ```
+
+GitHub also runs `real_click_test.py` on Linux, macOS and Windows. It installs the handler and opens real links, including hostile ones.
 
 ## License
 

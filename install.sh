@@ -22,11 +22,16 @@ install_linux() {
     esac
     apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
     mkdir -p "$apps"
+    # Quote only when needed: without a desktop environment, xdg-open can't read quotes
+    case "$handler" in
+        *[!A-Za-z0-9/._+-]*) exec_path="\"$handler\"" ;;
+        *) exec_path=$handler ;;
+    esac
     cat > "$apps/claude-session.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Claude Session Handler
-Exec="$handler"${terminal:+ --terminal $terminal} %u
+Exec=$exec_path${terminal:+ --terminal $terminal} %u
 MimeType=x-scheme-handler/claude-session;
 NoDisplay=true
 EOF
